@@ -983,6 +983,7 @@ char* shell_get_stdout(char* cmd, size_t size){
 }
 
 int shell_run_command(char* cmd){
+	printf("[Shell]: [%s]\n", cmd);
 	FILE* fp = popen(cmd, "w");
 	int ret_status = 0;
 	for(;;){
