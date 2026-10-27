@@ -19,12 +19,6 @@
 #	define HASH_FILE "./.builder_hash"
 #endif
 
-#define INIT_P_RETURN 133769
-#define DEFAULT_FOLDER_SIZE	16
-#define DEFAULT_CMD_LIST_SIZE 16
-#define DEFAULT_CMD_SIZE 8
-#define DEFAULT_PATH_SIZE 16
-#define FORCE_REBUILD_CHECK -69
 
 #define cmd_set(cmd, ...)\
 		cmd_set_imp((&cmd), (char* []){__VA_ARGS__, NULL})
@@ -98,8 +92,6 @@
 
 
 
-
-
 #ifdef BUILDER_SCRIPT
 
 #define BUILDER_IMP
@@ -114,6 +106,7 @@
 		}																		\
 		if(d  == FORCE_REBUILD_CHECK){											\
 			PRINT("BUILDER", "Forcing autorebuild check, error code %d", d);	\
+			write_file(HASH_FILE, "0");											\
 			builder_main_auto_rebuild();										\
 		}																		\
 		close_alloc();															\
@@ -160,12 +153,25 @@ typedef struct{
 	size_t size;
 }Folder; 
 
+typedef struct{
+	char* str;
+	size_t tracker;
+	size_t size;
+}String_Builder;
+
 
 #define DEFAULT_ALLOCATOR_BUFFER_LENGTH 1024*128
 #define STATIC_BUFFER_LENGTH 1024*2
 #define COPY_BUFFER_SIZE 1024
 #define DEFAULT_SEARCH_PATH_SIZE 512
+#define DEFAULT_SB_SIZE 64
 
+#define INIT_P_RETURN 133769
+#define DEFAULT_FOLDER_SIZE	16
+#define DEFAULT_CMD_LIST_SIZE 16
+#define DEFAULT_CMD_SIZE 8
+#define DEFAULT_PATH_SIZE 16
+#define FORCE_REBUILD_CHECK -69
 
 typedef struct{
 	bool enabled;			// enable status for the allocator
@@ -261,6 +267,9 @@ char* get_sha1_from_file(char* file);
 
 char* read_file(char* file);
 void  write_file(char* file, char* content);
+bool  folder_exist(char* path);
+bool  file_exist(char* path);
+bool file_has_changed(char* filename);
 
 void make_folder_if_not_exist(char* path);
 char* shell_get_stdout(char* cmd, size_t size);
@@ -272,6 +281,11 @@ void folder_destroy(Folder* folder);
 Folder* get_dir_content(char* path);
 bool is_file_present(char* path, char* name);
 
+String_Builder* sb_init(char* content);
+void sb_concat(String_Builder* sb, char* str);
+int sb_index_of(String_Builder* sb, size_t search_offset, char c);
+void sb_insert(String_Builder* sb, char* str, size_t index);
+void sb_destroy(String_Builder *sb); 
 
 #ifdef BUILDER_IMP
 
@@ -972,6 +986,36 @@ void  write_file(char* file, char* content){
 	fclose(fp);
 }
 
+bool folder_exist(char* path){
+	DIR* d = opendir(path);
+	if(errno == ENOENT) return false;
+	return true;
+}
+
+bool file_exist(char* path){
+	if(access(path, F_OK) != 0) return false;
+	return true;
+}
+
+bool file_has_changed(char* filename){
+	bool changed = false;
+	char* hash = get_sha1_from_file(filename);
+	char* buffer = local_alloc(sizeof(char)*256);
+	strcat(buffer, ".");
+	strcat(buffer, filename);
+	strcat(buffer, "_hash");
+	if(file_exist(buffer)){
+		char* old_hash = read_file(buffer);
+		if(strcmp(hash, old_hash) != 0){
+			changed = true;
+			write_file(buffer, hash);
+		}
+	}else{
+		write_file(buffer, hash);
+	}
+	return changed;
+}
+
 char* shell_get_stdout(char* cmd, size_t size){
 	FILE* fp = popen(cmd, "r");
 	char* p = (char*)local_alloc(sizeof(char)*size+1);
@@ -1097,6 +1141,50 @@ bool is_file_present(char* path, char* name){
 	folder_destroy(f);
 	return found;
 }
+
+String_Builder* sb_init(char* content){
+	size_t size = DEFAULT_SB_SIZE;
+	while(strlen(content) >= size) size *= 2;
+	String_Builder* sb = (String_Builder*)malloc(sizeof(String_Builder));
+	sb->str = (char*)malloc(sizeof(char)*size);
+	sb->tracker = strlen(content);
+	sb->size = size;
+	return sb;
+}
+
+void sb_concat(String_Builder* sb, char* str){
+	if(sb->tracker+strlen(str) >= sb->size){
+		size_t size = sb->size;
+		while(sb->tracker+strlen(str) >= size) size*=2;
+		sb->str = realloc(sb->str, sizeof(char)*size);
+		assert(sb->str != NULL);
+		sb->size = size;
+	}
+	memcpy(&sb->str[sb->tracker], str, strlen(str));
+	sb->tracker += strlen(str);
+}
+
+int sb_index_of(String_Builder* sb, size_t search_offset, char c){
+	if(search_offset >= sb->tracker) return -1;
+	char* pos = &sb->str[search_offset];
+	for(size_t i=0;i<strlen(pos); i++){
+		if(pos[i] == c){
+			return i;
+		}
+	}
+	return -1;
+}
+
+void sb_insert(String_Builder* sb, char* str, size_t index){
+	UNIMPLEMENTED("sb_insert(String_Builder* sb, char* str, size_t index)");
+}
+
+void sb_destroy(String_Builder *sb){
+	free(sb->str);
+	sb->str = NULL;
+	free(sb);
+	sb = NULL;
+} 
 
 #endif
 #endif // BUILDER_H
