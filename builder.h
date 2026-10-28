@@ -283,7 +283,6 @@ bool is_file_present(char* path, char* name);
 
 String_Builder* sb_init(char* content);
 void sb_concat(String_Builder* sb, char* str);
-int sb_index_of(String_Builder* sb, size_t search_offset, char c);
 void sb_insert(String_Builder* sb, char* str, size_t index);
 void sb_destroy(String_Builder *sb); 
 
@@ -1164,19 +1163,19 @@ void sb_concat(String_Builder* sb, char* str){
 	sb->tracker += strlen(str);
 }
 
-int sb_index_of(String_Builder* sb, size_t search_offset, char c){
-	if(search_offset >= sb->tracker) return -1;
-	char* pos = &sb->str[search_offset];
-	for(size_t i=0;i<strlen(pos); i++){
-		if(pos[i] == c){
-			return i;
-		}
-	}
-	return -1;
-}
-
 void sb_insert(String_Builder* sb, char* str, size_t index){
-	UNIMPLEMENTED("sb_insert(String_Builder* sb, char* str, size_t index)");
+	size_t new_size = sb->size;
+	while(strlen(str)+sb->tracker >= new_size) new_size *= 2;
+	char* buffer = local_alloc(sizeof(char)*new_size);
+
+	memcpy(buffer, sb->str, sizeof(char)*sb->tracker);
+	memcpy((char*)(buffer+sb->tracker), str, strlen(str));
+	memcpy((char*)(buffer+sb->tracker+strlen(str)), (char*)(sb->str + sb->tracker), sb->size - sb->tracker);
+	free(sb->str);
+	sb->str = buffer;
+	sb->tracker = sb->tracker + strlen(str);
+	sb->size = new_size;
+	return;
 }
 
 void sb_destroy(String_Builder *sb){
