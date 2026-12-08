@@ -14,9 +14,14 @@
 #include <string.h>
 #include <dirent.h>
 #include <assert.h>
+#include <stdnoreturn.h>
+
+#ifndef HASH_PREFIX
+#    define HASH_PREFIX "."
+#endif
 
 #ifndef HASH_FILE
-#	define HASH_FILE "./.builder_hash"
+#	define HASH_FILE HASH_PREFIX"builder_hash"
 #endif
 
 
@@ -96,25 +101,38 @@
 
 #define BUILDER_IMP
 
-#define main()																	\
-	main(int argc, char** argv){												\
-		init_alloc();															\
-		builder_main_auto_rebuild()												\
-		int d = builder_main(argc, argv);										\
-		if(d > 0){																\
-			PRINT("BUILDER", "Execution returned with error code %d", d);		\
-		}																		\
-		if(d  == FORCE_REBUILD_CHECK){											\
-			PRINT("BUILDER", "Forcing autorebuild check, error code %d", d);	\
-			write_file(HASH_FILE, "0");											\
-			builder_main_auto_rebuild();										\
-		}																		\
-		close_alloc();															\
-	}																			\
+#define main()                                                          \
+	main(int argc, char** argv){                                        \
+      entry:                                                            \
+		init_alloc();                                                   \
+		builder_main_auto_rebuild(NULL);                                \
+        int d = builder_main(argc, argv);                               \
+        switch(d){                                                      \
+        case FORCE_REBUILD_CHECK:                                       \
+            PRINT("BUILDER", "Forcing autorebuild check, error code %d", d); \
+			write_file(HASH_FILE, "0");                                 \
+			builder_main_auto_rebuild(NULL);                            \
+            break;                                                      \
+        case RESET_ALLOCATOR:                                           \
+            PRINT("ALLOCATOR", "Allocator reset message triggered\n");  \
+            close_alloc();                                              \
+            memset(allocator, 0, ALLOCATOR_SIZE);                       \
+            goto entry;                                                 \
+            break;                                                      \
+        default:                                                        \
+            PRINT("UNKNOWN ERROR", "Execution returned with error code %d", d); \
+            break;                                                      \
+        }                                                               \
+		close_alloc();                                                  \
+    }                                                                   \
 	int builder_main(int argc , char** argv)
 
 #endif
 
+typedef enum: int{
+    FORCE_REBUILD_CHECK,
+    RESET_ALLOCATOR
+}Return_Status;
 
 typedef struct{
 	char** array;
@@ -161,17 +179,17 @@ typedef struct{
 
 
 #define DEFAULT_ALLOCATOR_BUFFER_LENGTH 1024*128
-#define STATIC_BUFFER_LENGTH 1024*2
+#define STATIC_BUFFER_LENGTH 1024*4
 #define COPY_BUFFER_SIZE 1024
 #define DEFAULT_SEARCH_PATH_SIZE 512
 #define DEFAULT_SB_SIZE 64
 
 #define INIT_P_RETURN 133769
-#define DEFAULT_FOLDER_SIZE	16
+#define DEFAULT_FOLDER_SIZE	32
 #define DEFAULT_CMD_LIST_SIZE 16
-#define DEFAULT_CMD_SIZE 8
-#define DEFAULT_PATH_SIZE 16
-#define FORCE_REBUILD_CHECK -69
+#define DEFAULT_CMD_SIZE 16
+#define DEFAULT_PATH_SIZE 32
+
 
 typedef struct{
 	bool enabled;			// enable status for the allocator
@@ -189,7 +207,6 @@ typedef struct{
 }Allocator;
 
 
-
 static char global_search_path[DEFAULT_SEARCH_PATH_SIZE] = {0};
 
 extern Allocator allocator;
@@ -201,25 +218,25 @@ extern Allocator allocator;
 #define PERMANENT 2
 
 
-#define auto_rebuild(src, out)						\
-	do{												\
-		auto_rebuild_imp((src), (out), argc, argv); \
+#define auto_rebuild(src, out, ...)                                     \
+	do{                                                                 \
+        auto_rebuild_imp((src), (out), argc, argv, (char* []){__VA_ARGS__, NULL}); \
 	}while(0)
 
 
 #ifndef STRIP_DEFAULT_AUTOREBUILD
-#define builder_main_auto_rebuild()	\
-	do{								\
-		char buffer[256] = {0};		\
-		strcpy(buffer, argv[0]);	\
-		strcat(buffer, ".c");		\
-		auto_rebuild_imp(buffer, argv[0], argc, argv);\
-	}while(0);
+#define builder_main_auto_rebuild(...)                                  \
+	do{                                                                 \
+		char buffer[256] = {0};                                         \
+		strcpy(buffer, argv[0]);                                        \
+		strcat(buffer, ".c");                                           \
+		auto_rebuild_imp(buffer, argv[0], argc, argv, (char* []){__VA_ARGS__, NULL}); \
+	}while(0)
 #else 
-	#define builder_main_auto_rebuild() 
+#define builder_main_auto_rebuild() 
 #endif
 
-void auto_rebuild_imp(char* src_name, char* output_name, int argc, char** argv);
+void auto_rebuild_imp(char* src_name, char* output_name, int argc, char** argv, char** flags);
 
 int builder_main(int argc, char** argv);
 
@@ -290,7 +307,7 @@ void sb_destroy(String_Builder *sb);
 
 Allocator allocator = {0};
 
-void auto_rebuild_imp(char* src_name, char* output_name, int argc, char** argv){
+void auto_rebuild_imp(char* src_name, char* output_name, int argc, char** argv, char** flags){
 	if(access(HASH_FILE, F_OK) != 0){
 		char* sha = get_sha256_from_file(src_name);
 		write_file(HASH_FILE, sha);
@@ -302,11 +319,18 @@ void auto_rebuild_imp(char* src_name, char* output_name, int argc, char** argv){
 	if(strcmp(old, current) != 0){
 		PRINT("AUTOREBUILD", "Difference found inside '%s', rebuilding..", src_name);
 		Cmd cmd = {0};
+
 		cmd_set(cmd, "gcc", src_name, "-o", output_name);
+        int i=0;
+        while(flags != NULL && flags[i] != NULL){
+            cmd_append(&cmd, flags[i]);
+            i+=1;
+        }
 		wait_on_process(spawn_process(&cmd));
 		char* sha = get_sha256_from_file(src_name);
 		write_file(HASH_FILE, sha);
-		set_search_path(get_current_path());
+        set_search_path(get_current_path());
+
 		cmd_destroy(&cmd);
 		cmd.tracker = 0;
 		for(int i=0; i < argc; i++){
@@ -341,7 +365,6 @@ void close_alloc(){
 }
 
 void* local_alloc(int size){
-	assert(size+sizeof(uintptr_t) < DEFAULT_ALLOCATOR_BUFFER_LENGTH);
 	void* ptr = NULL;
 	if(!allocator.enabled){
 		ptr = malloc(sizeof(char)*size + sizeof(uintptr_t));
@@ -351,6 +374,7 @@ void* local_alloc(int size){
 		return ptr;
 	
 	}
+    assert(size+sizeof(uintptr_t) < DEFAULT_ALLOCATOR_BUFFER_LENGTH);
 	int position = allocator.memory_journal_tracker;
 
 	for(int i=0;i<allocator.memory_journal_tracker; i++){
@@ -400,10 +424,17 @@ void* local_alloc(int size){
 
 
 void local_free(void* ptr){
-	if(!allocator.enabled) free(ptr-sizeof(uintptr_t)); 
+	if(!allocator.enabled) {
+        if(ptr != NULL){
+            ptr -= sizeof(uintptr_t);
+            free(ptr);
+        }
+        return;
+    }
 	if(ENABLE_ALLOCATOR_LOG){
 		PRINT("local_free", "free ptr %p", ptr);
 	}
+    if(ptr == NULL) return;
 	for(int i=0;i<allocator.memory_journal_tracker; i++){
 		if(ptr-sizeof(uintptr_t) == allocator.memory_journal[allocator.memory_journal_tracker] && allocator.memory_status[i] == ALLOCATED){
 			if(ENABLE_ALLOCATOR_LOG) PRINT("local_free", "pointer match found, flag it to free now", NULL);
@@ -509,8 +540,8 @@ bool search_valid_path(char* bin){
 			c = strchr(buffer, '\0');
 		}
 	}
-	local_free(pos);
-	local_free(buffer);
+    /* local_free(pos); */
+	/* local_free(buffer); */
 	pclose(fp);
 	return end;
 }
@@ -573,7 +604,7 @@ Path* path_chop(char* path){
 }
 
 void path_destroy(Path* p){
-	if(!allocator.enabled) return;
+	/* if(!allocator.enabled) return; */
 	for(size_t i=0;i<p->size; i++){
 		if(p->tree[i] != NULL){
 			local_free(release_ptr(p->tree[i]));
@@ -674,7 +705,7 @@ void cmd_list_append(Cmd_List* list, Cmd* cmd){
 
 
 void cmd_destroy(Cmd* cmd){
-	if(!allocator.enabled) return;
+	/* if(!allocator.enabled) return; */
 	for(size_t i=0;i<cmd->size; i++){
 		if(cmd->array[i] != NULL){
 			local_free(release_ptr(cmd->array[i]));
@@ -687,7 +718,7 @@ void cmd_destroy(Cmd* cmd){
 }
 
 void cmd_list_destroy(Cmd_List* cmd_list){
-	if(!allocator.enabled) return;
+	/* if(!allocator.enabled) return; */
 	for(size_t i=0;i<cmd_list->size; i++){
 		if(cmd_list->array[i] != NULL){
 			cmd_destroy(cmd_list->array[i]);
@@ -709,6 +740,7 @@ pid_t cmd_execute(Cmd* cmd){
 			ERROR("EXECUTABLE LOCATION", "Unable to locate executable '%s', please provide the search path using 'set_search_path' and 'get_current_path' for executable in the current location", cmd->array[0]);
 			return 0;
 		}
+
 		path_destroy(exp);
 		exp = path_chop(global_search_path);
 		path_append(exp, cmd->array[0]);
@@ -1000,7 +1032,7 @@ bool file_has_changed(char* filename){
 	bool changed = false;
 	char* hash = get_sha1_from_file(filename);
 	char* buffer = local_alloc(sizeof(char)*256);
-	strcat(buffer, ".");
+	strcat(buffer, HASH_PREFIX".");
 	strcat(buffer, filename);
 	strcat(buffer, "_hash");
 	if(file_exist(buffer)){
@@ -1087,7 +1119,7 @@ Folder* grep_from_dir(char* path, char* needle){
 
 
 void folder_destroy(Folder* folder){
-	if(!allocator.enabled) return;
+	/* if(!allocator.enabled) return; */
 	for(size_t i=0; i < folder->size; i++){
 		if(folder->contents_name[i] != NULL){
 			local_free(release_ptr(folder->contents_name[i]));
