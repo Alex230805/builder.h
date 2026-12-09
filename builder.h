@@ -540,8 +540,10 @@ bool search_valid_path(char* bin){
 			c = strchr(buffer, '\0');
 		}
 	}
-    /* local_free(pos); */
-	/* local_free(buffer); */
+    if(allocator.enabled){
+        local_free(pos);
+        local_free(buffer);
+    }
 	pclose(fp);
 	return end;
 }
@@ -604,7 +606,7 @@ Path* path_chop(char* path){
 }
 
 void path_destroy(Path* p){
-	/* if(!allocator.enabled) return; */
+	if(!allocator.enabled) return;
 	for(size_t i=0;i<p->size; i++){
 		if(p->tree[i] != NULL){
 			local_free(release_ptr(p->tree[i]));
@@ -705,7 +707,7 @@ void cmd_list_append(Cmd_List* list, Cmd* cmd){
 
 
 void cmd_destroy(Cmd* cmd){
-	/* if(!allocator.enabled) return; */
+	if(!allocator.enabled) return;
 	for(size_t i=0;i<cmd->size; i++){
 		if(cmd->array[i] != NULL){
 			local_free(release_ptr(cmd->array[i]));
@@ -718,7 +720,7 @@ void cmd_destroy(Cmd* cmd){
 }
 
 void cmd_list_destroy(Cmd_List* cmd_list){
-	/* if(!allocator.enabled) return; */
+	if(!allocator.enabled) return;
 	for(size_t i=0;i<cmd_list->size; i++){
 		if(cmd_list->array[i] != NULL){
 			cmd_destroy(cmd_list->array[i]);
@@ -1119,7 +1121,7 @@ Folder* grep_from_dir(char* path, char* needle){
 
 
 void folder_destroy(Folder* folder){
-	/* if(!allocator.enabled) return; */
+	if(!allocator.enabled) return;
 	for(size_t i=0; i < folder->size; i++){
 		if(folder->contents_name[i] != NULL){
 			local_free(release_ptr(folder->contents_name[i]));
