@@ -1,4 +1,5 @@
 #define BUILDER_IMP
+#define BUILDER_NO_WARNING
 #include "builder.h"
 
 /*
@@ -16,16 +17,25 @@
 */
 
 int main(int argc, char** argv){
+    srand(time(NULL));
     builder_main_auto_rebuild(
-        "-Wall",
-        "-Wextra"
+        NULL                    /* With this macro, specify NULL if no flags are specified in general */
+        /* "-Wall", */
+        /* "-Wextra" */
     );
     
     /* It's also possible to call its wrapper, which doesn't force the main to specify argc and/or argv */
     /* which are piped into the new executable during launch */
     
     /* auto_rebuild_imp(char* src_name, char* output_name, int argc, char** argv, char** flags); */
+
+    /*
+      Example of random word generation. Use C to specify the consonant,
+      V the vowel, and 0 or anything different from V and C to generate any character.
+      The length is specified by the amount of parameter specified, in this case the length
+      of the result string would be 5.
+    */
     
-    printf("Hello world\n");
+    printf("Hello world, %s\n", gen_word(C, V, 0, C, V));
     return 0;
 }

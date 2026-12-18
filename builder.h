@@ -15,13 +15,51 @@
 #include <dirent.h>
 #include <assert.h>
 #include <stdnoreturn.h>
+#include <time.h>
+#include <sys/time.h>
+
+
+#define DEFAULT_ALLOCATOR_BUFFER_LENGTH 1024*128
+#define STATIC_BUFFER_LENGTH 1024*4
+#define COPY_BUFFER_SIZE 1024
+#define DEFAULT_SEARCH_PATH_SIZE 512
+#define DEFAULT_SB_SIZE 64
+
+
+#define DEFAULT_FOLDER_SIZE	32
+#define DEFAULT_CMD_LIST_SIZE 16
+#define DEFAULT_CMD_SIZE 16
+#define DEFAULT_PATH_SIZE 32
+
+
+/* dummy process return status, any new spawned process
+   will have this as placeholder for the expected value.
+   Change it if needed.
+*/
+
+#ifndef INIT_P_RETURN
+#   define INIT_P_RETURN 133769
+#endif
+
+
+/* size macro */
+
+#define CMD_SIZE (sizeof(Cmd))
+#define CMD_LIST_SIZE (sizeof(Cmd_List))
+#define PROCESS_SIZE (sizeof(Process))
+#define PROCESS_VIEW (sizeof(Process_View))
+#define PATH_SIZE (sizeof(Path))
+#define FOLDER_SIZE (sizeof(Folder))
+/* #define STRING_BUILDER_SIZE (sizeof(String_Builder)) */
+#define ALLOCATOR_SIZE (sizeof(Allocator))
+
 
 #ifndef HASH_PREFIX
-#    define HASH_PREFIX "."
+#   define HASH_PREFIX "."
 #endif
 
 #ifndef HASH_FILE
-#	define HASH_FILE HASH_PREFIX"builder_hash"
+#   define HASH_FILE HASH_PREFIX"builder_hash"
 #endif
 
 
@@ -32,46 +70,45 @@
 	shell_run_imp((char*[]){__VA_ARGS__, NULL})
 
 #ifdef __APPLE__
-	#define MACOS true
+#   define MACOS true
 #else 
-	#define MACOS false
+#   define MACOS false
 #endif
 
 #ifdef __linux
-	#define LINUX true
+#   define LINUX true
 #else 
-	#define LINUX false
+#   define LINUX false
 #endif
 
-#define WIN32 false // not supported yet, fuck microsoft 
+#define WIN32 false // not supported yet
 
 #ifndef ENABLE_ALLOCATOR_LOG
-	#define ENABLE_ALLOCATOR_LOG false
+#   define ENABLE_ALLOCATOR_LOG false
 #endif
 
 #define ARRAY_SIZE(buffer) (*((int*)(buffer-sizeof(uintptr_t))))
-
-#define ARG_IS(w)\
-	((strcmp(argv[(i)], (w)) == 0) ? true : false )
+#define ARG_IS(w) ((strcmp(argv[(i)], (w)) == 0) ? true : false )
 
 
 #ifndef QUIET_LOGS
 
-#define PRINT(prefix, content, ...)\
-	fprintf(stdout, "["prefix"] "content"\n", __VA_ARGS__)
-
-#define ERROR(prefix, content, ...)\
-		fprintf(stdout, "[ERROR: "prefix"] "content"\n", __VA_ARGS__)
-
-#define TODO(content)\
-		fprintf(stdout, "[TODO] "content"\n")
+#define PRINT(prefix, content, ...) fprintf(stdout, "["prefix"] "content"\n", __VA_ARGS__)
+#define ERROR(prefix, content, ...) fprintf(stdout, "[ERROR: "prefix"] "content"\n", __VA_ARGS__)
+#define TODO(content) fprintf(stdout, "[TODO] "content"\n")
 
 #else
 
-#define PRINT(prefix, content, ...)
-#define ERROR(prefix, content, ...)
-#define TODO(content)			   
+#define PRINT(prefix, content, ...) (void)0
+#define ERROR(prefix, content, ...) (void)0
+#define TODO(content) (void)0
 
+#endif
+
+#ifndef BUILDER_NO_WARNING
+#   define WARNING(content, ...) fprintf(stdout, "[WARNING] "content"\n", __VA_ARGS__)
+#else
+#   define WARNING(content, ...) (void)0
 #endif
 
 #define UNIMPLEMENTED(func_name)							\
@@ -103,6 +140,7 @@
 
 #define main()                                                          \
 	main(int argc, char** argv){                                        \
+        srand(time(NULL));                                              \
       entry:                                                            \
 		init_alloc();                                                   \
 		builder_main_auto_rebuild(NULL);                                \
@@ -148,7 +186,8 @@ typedef struct{
 
 typedef struct{
 	pid_t pid;
-	int  ret_status; 
+	int  ret_status;
+    suseconds_t time;
 }Process;
 
 typedef struct{
@@ -169,27 +208,28 @@ typedef struct{
 	char** contents_name; 
 	size_t tracker;
 	size_t size;
-}Folder; 
-
-typedef struct{
-	char* str;
-	size_t tracker;
-	size_t size;
-}String_Builder;
+}Folder;
 
 
-#define DEFAULT_ALLOCATOR_BUFFER_LENGTH 1024*128
-#define STATIC_BUFFER_LENGTH 1024*4
-#define COPY_BUFFER_SIZE 1024
-#define DEFAULT_SEARCH_PATH_SIZE 512
-#define DEFAULT_SB_SIZE 64
+typedef enum: unsigned char{
+    V = 1,                          /* vowel */
+    C,                          /* consonant */
+    END
+}C_Type;
 
-#define INIT_P_RETURN 133769
-#define DEFAULT_FOLDER_SIZE	32
-#define DEFAULT_CMD_LIST_SIZE 16
-#define DEFAULT_CMD_SIZE 16
-#define DEFAULT_PATH_SIZE 32
 
+/* typedef struct{ */
+/* 	char* str; */
+/* 	size_t tracker; */
+/* 	size_t size; */
+/* }String_Builder; */
+
+
+/* Allocator flags for pages */
+
+#define ALLOCATED 1
+#define FREE 0
+#define PERMANENT 2
 
 typedef struct{
 	bool enabled;			// enable status for the allocator
@@ -200,7 +240,6 @@ typedef struct{
 	int* memory_status;		// memory status indicator, mapped to tjournal
 	int* memory_size;		// memory status indicator, mapped to tjournal
 	int memory_journal_tracker;
-		
 
 	char static_memory[STATIC_BUFFER_LENGTH];   // static memory pool. Dedicated to threads
 	size_t static_memory_tracker;
@@ -210,12 +249,6 @@ typedef struct{
 static char global_search_path[DEFAULT_SEARCH_PATH_SIZE] = {0};
 
 extern Allocator allocator;
-
-#define ALLOCATOR_SIZE (sizeof(Allocator))
-
-#define ALLOCATED 1
-#define FREE 0
-#define PERMANENT 2
 
 
 #define auto_rebuild(src, out, ...)                                     \
@@ -233,8 +266,11 @@ extern Allocator allocator;
 		auto_rebuild_imp(buffer, argv[0], argc, argv, (char* []){__VA_ARGS__, NULL}); \
 	}while(0)
 #else 
-#define builder_main_auto_rebuild() 
+#define builder_main_auto_rebuild(...) (void)0
 #endif
+
+
+
 
 void auto_rebuild_imp(char* src_name, char* output_name, int argc, char** argv, char** flags);
 
@@ -298,10 +334,20 @@ void folder_destroy(Folder* folder);
 Folder* get_dir_content(char* path);
 bool is_file_present(char* path, char* name);
 
-String_Builder* sb_init(char* content);
-void sb_concat(String_Builder* sb, char* str);
-void sb_insert(String_Builder* sb, char* str, size_t index);
-void sb_destroy(String_Builder *sb); 
+/* String_Builder* sb_init(char* content); */
+/* void sb_concat(String_Builder* sb, char* str); */
+/* void sb_insert(String_Builder* sb, char* str, size_t index); */
+/* void sb_destroy(String_Builder *sb);  */
+
+#define gen_word(...)\
+    gen_word_imp(((C_Type []){__VA_ARGS__, END}))
+
+bool is_vow(char c);
+char gen_vow();
+char gen_cons();
+char gen_char();
+char* gen_word_imp(C_Type type[]);
+
 
 #ifdef BUILDER_IMP
 
@@ -331,7 +377,7 @@ void auto_rebuild_imp(char* src_name, char* output_name, int argc, char** argv, 
 		write_file(HASH_FILE, sha);
         set_search_path(get_current_path());
 
-		cmd_destroy(&cmd);
+		if(allocator.enabled) cmd_destroy(&cmd);
 		cmd.tracker = 0;
 		for(int i=0; i < argc; i++){
 			cmd_append(&cmd, argv[i]);
@@ -340,7 +386,9 @@ void auto_rebuild_imp(char* src_name, char* output_name, int argc, char** argv, 
 		exit(0);
 	}
 	local_free(current);
+    current = NULL;
 	local_free(old);
+    old = NULL;
 	return;
 }
 
@@ -425,9 +473,11 @@ void* local_alloc(int size){
 
 void local_free(void* ptr){
 	if(!allocator.enabled) {
+        WARNING("local_free: beware that only pointers allocated with local_alloc can be freed with local_free", NULL);
         if(ptr != NULL){
             ptr -= sizeof(uintptr_t);
             free(ptr);
+            ptr = NULL;
         }
         return;
     }
@@ -446,7 +496,10 @@ void local_free(void* ptr){
 }
 
 void* freeze_ptr(void *ptr){
-	if(!allocator.enabled) return ptr;
+	if(!allocator.enabled) {
+        /* WARNING("freeze_ptr", "cannot freeze a pointer not allocated with local_alloc. Also, the allocator must be enabled", NULL); */
+        return ptr;
+    }
 	for(int i=0;i<allocator.memory_journal_tracker; i++){
 		if(allocator.memory_journal[i] == ptr-sizeof(uintptr_t) && allocator.memory_status[i] == ALLOCATED){
 			if(ENABLE_ALLOCATOR_LOG) PRINT("freeze_ptr", "allocated pointer %p is now freezed", ptr);
@@ -458,7 +511,10 @@ void* freeze_ptr(void *ptr){
 }
 
 void* release_ptr(void* ptr){
-	if(!allocator.enabled) return ptr;
+	if(!allocator.enabled) {
+        /* WARNING("release_ptr", "cannot release a pointer not allocated with local_alloc. Also, the allocator must be enabled", NULL); */
+        return ptr;
+    }
 	for(int i=0;i<allocator.memory_journal_tracker; i++){
 		if(allocator.memory_journal[i] == ptr-sizeof(uintptr_t) && allocator.memory_status[i] == PERMANENT){
 			if(ENABLE_ALLOCATOR_LOG) PRINT("release_ptr", "allocated pointer %p is now released, it can be deallocated now", ptr);
@@ -606,7 +662,10 @@ Path* path_chop(char* path){
 }
 
 void path_destroy(Path* p){
-	if(!allocator.enabled) return;
+	if(!allocator.enabled) {
+        WARNING("path_destroy: Allocator not initialized, you must handle the deallocation by yourself!", NULL);
+        return;
+    }
 	for(size_t i=0;i<p->size; i++){
 		if(p->tree[i] != NULL){
 			local_free(release_ptr(p->tree[i]));
@@ -707,7 +766,10 @@ void cmd_list_append(Cmd_List* list, Cmd* cmd){
 
 
 void cmd_destroy(Cmd* cmd){
-	if(!allocator.enabled) return;
+	if(!allocator.enabled) {
+        WARNING("cmd_destroy: Allocator not initialized, you must handle the deallocation by yourself!", NULL);
+        return;
+    }
 	for(size_t i=0;i<cmd->size; i++){
 		if(cmd->array[i] != NULL){
 			local_free(release_ptr(cmd->array[i]));
@@ -720,7 +782,10 @@ void cmd_destroy(Cmd* cmd){
 }
 
 void cmd_list_destroy(Cmd_List* cmd_list){
-	if(!allocator.enabled) return;
+	if(!allocator.enabled) {
+        WARNING("cmd_list_destroy: Allocator not initialized, you must handle the deallocation by yourself!", NULL);
+        return;
+    }
 	for(size_t i=0;i<cmd_list->size; i++){
 		if(cmd_list->array[i] != NULL){
 			cmd_destroy(cmd_list->array[i]);
@@ -790,7 +855,12 @@ pid_t* cmd_execute_list(Cmd_List* cmd){
 
 static void capture_return(Process* process){
 	static int loc_ret = INIT_P_RETURN;
+    struct timeval tv;
+    gettimeofday(&tv, NULL);
+    suseconds_t c = tv.tv_usec;
 	waitpid(process->pid, &loc_ret, 0);
+    gettimeofday(&tv, NULL);
+    process->time = tv.tv_usec - c;
 	process->ret_status = WEXITSTATUS(loc_ret);
 }
 
@@ -801,6 +871,7 @@ Process* spawn_process(Cmd* cmd){
 	if(p > 0){
 		proc->pid = p;
 		proc->ret_status = INIT_P_RETURN;
+        proc->time = 0;
 		if(pthread_create(monitor, NULL, (void*)&capture_return, proc)){
 			fprintf(stderr, "Unable to create thread: %s\n", strerror(errno));
 		}
@@ -1121,7 +1192,10 @@ Folder* grep_from_dir(char* path, char* needle){
 
 
 void folder_destroy(Folder* folder){
-	if(!allocator.enabled) return;
+	if(!allocator.enabled) {
+        WARNING("folder_destroy: Allocator not initialized, you must handle the deallocation by yourself!", NULL);
+        return;
+    }
 	for(size_t i=0; i < folder->size; i++){
 		if(folder->contents_name[i] != NULL){
 			local_free(release_ptr(folder->contents_name[i]));
@@ -1175,49 +1249,58 @@ bool is_file_present(char* path, char* name){
 	return found;
 }
 
-String_Builder* sb_init(char* content){
-	size_t size = DEFAULT_SB_SIZE;
-	while(strlen(content) >= size) size *= 2;
-	String_Builder* sb = (String_Builder*)malloc(sizeof(String_Builder));
-	sb->str = (char*)malloc(sizeof(char)*size);
-	sb->tracker = strlen(content);
-	sb->size = size;
-	return sb;
+bool is_vow(char c){
+    switch(c){
+    case 'a':
+    case 'e':
+    case 'i':
+    case 'o':
+    case 'u':
+        return true;
+    default: break;
+    }
+    return false;
 }
 
-void sb_concat(String_Builder* sb, char* str){
-	if(sb->tracker+strlen(str) >= sb->size){
-		size_t size = sb->size;
-		while(sb->tracker+strlen(str) >= size) size*=2;
-		sb->str = realloc(sb->str, sizeof(char)*size);
-		assert(sb->str != NULL);
-		sb->size = size;
-	}
-	memcpy(&sb->str[sb->tracker], str, strlen(str));
-	sb->tracker += strlen(str);
+char gen_vow(){
+    char c;
+    for(;;){
+        c = 'a' + (rand() % ('z' - 'a'));
+        if(is_vow(c)){
+            return c;
+        }
+    }
+    return 'a';
+}
+char gen_cons(){
+    char c;
+    for(;;){
+        c = 'a' + (rand() % ('z' - 'a'));
+        if(!is_vow(c)){
+            return c;
+        }
+    }
+    return 'z';
+}
+char gen_char(){
+    return 'a' + (rand() % ('z' - 'a'));
 }
 
-void sb_insert(String_Builder* sb, char* str, size_t index){
-	size_t new_size = sb->size;
-	while(strlen(str)+sb->tracker >= new_size) new_size *= 2;
-	char* buffer = local_alloc(sizeof(char)*new_size);
-
-	memcpy(buffer, sb->str, sizeof(char)*sb->tracker);
-	memcpy((char*)(buffer+sb->tracker), str, strlen(str));
-	memcpy((char*)(buffer+sb->tracker+strlen(str)), (char*)(sb->str + sb->tracker), sb->size - sb->tracker);
-	free(sb->str);
-	sb->str = buffer;
-	sb->tracker = sb->tracker + strlen(str);
-	sb->size = new_size;
-	return;
+char* gen_word_imp(C_Type type[]){
+    int len = 0;
+    while(type[len] != (C_Type)END) len += 1;
+    char* str = (char*)local_alloc(sizeof(char)*len);
+    for(int i=0;i<len;i++){
+        if(type[i] == V){
+            str[i] = gen_vow();
+        }else if(type[i] == C){
+            str[i] = gen_cons();
+        }else{
+            str[i] = gen_char();
+        }
+    }
+    return str;
 }
-
-void sb_destroy(String_Builder *sb){
-	free(sb->str);
-	sb->str = NULL;
-	free(sb);
-	sb = NULL;
-} 
 
 #endif
 #endif // BUILDER_H
