@@ -287,6 +287,7 @@ void* release_ptr(void* ptr);
 char* local_strdup(char* str);
 
 char* get_current_path();
+char* get_home_path();
 void set_search_path(char* search_path);
 bool search_valid_path(char* bin);
 void print_search_path();
@@ -332,20 +333,18 @@ int shell_run_imp(char* cmd[]);
 Folder* grep_from_dir(char* path, char* needle);
 void folder_destroy(Folder* folder);
 Folder* get_dir_content(char* path);
-bool is_file_present(char* path, char* name);
 
 /* String_Builder* sb_init(char* content); */
 /* void sb_concat(String_Builder* sb, char* str); */
 /* void sb_insert(String_Builder* sb, char* str, size_t index); */
 /* void sb_destroy(String_Builder *sb);  */
 
-#define gen_word(...)\
-    gen_word_imp(((C_Type []){__VA_ARGS__, END}))
-
 bool is_vow(char c);
 char gen_vow();
 char gen_cons();
 char gen_char();
+
+#define gen_word(...) gen_word_imp(((C_Type []){__VA_ARGS__, END}))
 char* gen_word_imp(C_Type type[]);
 
 
@@ -534,31 +533,34 @@ char* local_strdup(char* str){
 }
 
 void* static_alloc(int size){
-	assert(size < STATIC_BUFFER_LENGTH);
+	assert(size < STATIC_BUFFER_LENGTH && "Exceeding static buffer size");
 	void* ptr = &allocator.static_memory[allocator.static_memory_tracker];
 	allocator.static_memory_tracker += size+sizeof(uintptr_t);
 	if(allocator.static_memory_tracker >= STATIC_BUFFER_LENGTH) allocator.static_memory_tracker=0;
 	memset(ptr, 0, size+sizeof(uintptr_t));
 	ptr += sizeof(uintptr_t);
+    ARRAY_SIZE(ptr) = size;
 	return ptr;
 }
 
 char* get_current_path(){
-	size_t size = COPY_BUFFER_SIZE;
-	FILE* fp = popen("echo $PWD", "r");
-	char* p = (char*)local_alloc(sizeof(char)*size+1);
-	fread(p, sizeof(char), size, fp);
-	p[size] = '\0';
-	char* nl = strchr(p, '\n');
-	if(nl != NULL) *nl = '\0';
-	pclose(fp);
+    char* env = getenv("PWD");
+	char* p = (char*)local_alloc(sizeof(char)*strlen(env));
+    strcpy(p, env);
 	return p;
+}
+
+char* get_home_path(){
+    char* env = getenv("HOME");
+    char* p = (char*)local_alloc(sizeof(char)*strlen(env));
+    strcpy(p, env);
+    return p;
 }
 
 
 void set_search_path(char* search_path){
 	if(search_path == NULL){
-		search_path[0] = '\0';
+		global_search_path[0] = '\0';
 		return;
 	}
 	strcpy(global_search_path, search_path);
@@ -566,14 +568,7 @@ void set_search_path(char* search_path){
 
 
 bool search_valid_path(char* bin){
-	char* buffer = NULL;
-	size_t size = 4096;
-	FILE* fp = popen("echo $PATH", "r");
-	buffer = (char*)local_alloc((sizeof(char)*size)+1);
-	fread(buffer, sizeof(char), size, fp);
-	buffer[size] = '\0';
-	if(strchr(buffer, '\n')) *(strchr(buffer, '\n')) = '\0';
-	
+	char* buffer = getenv("PATH");
 	char* c = strchr(buffer, ':');
 	char* pos = (char*)local_alloc(sizeof(char)*DEFAULT_SEARCH_PATH_SIZE);
 
@@ -598,9 +593,7 @@ bool search_valid_path(char* bin){
 	}
     if(allocator.enabled){
         local_free(pos);
-        local_free(buffer);
     }
-	pclose(fp);
 	return end;
 }
 
@@ -804,7 +797,7 @@ pid_t cmd_execute(Cmd* cmd){
 	if(access(ex, F_OK) != 0){
 		PRINT("WARNING", "Path not provided for '%s', searching from system's default", cmd->array[0]);
 		if(!search_valid_path(cmd->array[0])){
-			ERROR("EXECUTABLE LOCATION", "Unable to locate executable '%s', please provide the search path using 'set_search_path' and 'get_current_path' for executable in the current location", cmd->array[0]);
+			ERROR("EXECUTABLE LOCATION", "Unable to locate executable '%s', please provide the search path using 'set_search_path' and 'get_current_path' for executable in the current location, or specify manually the search path with 'set_search_path'", cmd->array[0]);
 			return 0;
 		}
 
@@ -1125,7 +1118,6 @@ char* shell_get_stdout(char* cmd, size_t size){
 	char* p = (char*)local_alloc(sizeof(char)*size+1);
 	fread(p, sizeof(char), size, fp);
 	p[size] = '\0';
-	if(strchr(p, '\n')) *(strchr(p, '\n')) = '\0';
 	pclose(fp);
 	return p;
 }
@@ -1233,20 +1225,6 @@ Folder* get_dir_content(char* path){
 	}
 	closedir(dir);
 	return f;
-}
-
-bool is_file_present(char* path, char* name){
-	Folder* f = get_dir_content(path);
-	bool found = false;
-	for(size_t i=0;i<f->tracker; i++){
-		f->contents_name[i][strlen(f->contents_name[i])-1] = '\0';
-		if(strcmp(f->contents_name[i], name) == 0){
-			found = true;
-			break;
-		}
-	}
-	folder_destroy(f);
-	return found;
 }
 
 bool is_vow(char c){
