@@ -146,15 +146,17 @@
 		builder_main_auto_rebuild(NULL);                                \
         int d = builder_main(argc, argv);                               \
         switch(d){                                                      \
+        case 0:                                                         \
+            break;                                                      \
         case FORCE_REBUILD_CHECK:                                       \
             PRINT("BUILDER", "Forcing autorebuild check, error code %d", d); \
 			write_file(HASH_FILE, "0");                                 \
 			builder_main_auto_rebuild(NULL);                            \
             break;                                                      \
         case RESET_ALLOCATOR:                                           \
-            PRINT("ALLOCATOR", "Allocator reset message triggered\n");  \
+            PRINT("ALLOCATOR", "Allocator reset message triggered\n", NULL); \
             close_alloc();                                              \
-            memset(allocator, 0, ALLOCATOR_SIZE);                       \
+            memset(&allocator, 0, ALLOCATOR_SIZE);                       \
             goto entry;                                                 \
             break;                                                      \
         default:                                                        \
@@ -168,7 +170,7 @@
 #endif
 
 typedef enum: int{
-    FORCE_REBUILD_CHECK,
+    FORCE_REBUILD_CHECK = 69,
     RESET_ALLOCATOR
 }Return_Status;
 
